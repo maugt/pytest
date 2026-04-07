@@ -561,6 +561,70 @@ class TestFunctional:
         items, rec = pytester.inline_genitems(p)
         self.assert_markers(items, test_foo=("a", "b", "c"), test_bar=("a", "b", "d"))
 
+    def test_mark_decorator_baseclasses_multiple_inheritance(self, pytester):
+        """Markers from all bases in multiple-inheritance are collected (MRO-aware)."""
+        p = pytester.makepyfile("""
+            import pytest
+
+            @pytest.mark.foo
+            class Foo:
+                pass
+
+            @pytest.mark.bar
+            class Bar:
+                pass
+
+            class TestDings(Foo, Bar):
+                def test_dings(self):
+                    pass
+        """)
+        items, _ = pytester.inline_genitems(p)
+        self.assert_markers(items, test_dings=("foo", "bar"))
+
+    def test_mark_decorator_multiple_inheritance_own_mark(self, pytester):
+        """Own mark on the test class is preserved alongside inherited marks."""
+        p = pytester.makepyfile("""
+            import pytest
+
+            @pytest.mark.foo
+            class Foo:
+                pass
+
+            @pytest.mark.bar
+            class Bar:
+                pass
+
+            @pytest.mark.baz
+            class TestDings(Foo, Bar):
+                def test_dings(self):
+                    pass
+        """)
+        items, _ = pytester.inline_genitems(p)
+        self.assert_markers(items, test_dings=("foo", "bar", "baz"))
+
+    def test_mark_decorator_diamond_no_duplicate(self, pytester):
+        """Diamond inheritance does not duplicate markers from the shared base."""
+        p = pytester.makepyfile("""
+            import pytest
+
+            @pytest.mark.base
+            class Base:
+                pass
+
+            class Left(Base):
+                pass
+
+            class Right(Base):
+                pass
+
+            class TestDiamond(Left, Right):
+                def test_x(self):
+                    pass
+        """)
+        items, _ = pytester.inline_genitems(p)
+        markers = [m.name for m in items[0].iter_markers()]
+        assert markers.count("base") == 1, "base marker must appear exactly once"
+
     def test_mark_closest(self, pytester: Pytester) -> None:
         p = pytester.makepyfile(
             """
