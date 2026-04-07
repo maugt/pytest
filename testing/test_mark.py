@@ -1109,3 +1109,33 @@ def test_marker_expr_eval_failure_handling(pytester: Pytester, expr) -> None:
     result = pytester.runpytest(foo, "-m", expr)
     result.stderr.fnmatch_lines([expected])
     assert result.ret == ExitCode.USAGE_ERROR
+
+
+def test_mark_mro_multiple_inheritance(pytester: Pytester) -> None:
+    """Marks from all base classes are collected when using multiple inheritance (#10356)."""
+    pytester.makepyfile(
+        """
+        import pytest
+
+        @pytest.mark.foo
+        class Foo:
+            pass
+
+        @pytest.mark.bar
+        class Bar:
+            pass
+
+        class TestDings(Foo, Bar):
+            def test_dings(self):
+                pass
+        """
+    )
+    result = pytester.runpytest("--collect-only", "-q")
+    result.stdout.fnmatch_lines(["*test_dings*"])
+
+    # Both markers should be present
+    result2 = pytester.runpytest("-m", "foo", "-v")
+    result2.assert_outcomes(passed=1)
+
+    result3 = pytester.runpytest("-m", "bar", "-v")
+    result3.assert_outcomes(passed=1)

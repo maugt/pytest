@@ -355,11 +355,24 @@ class MarkDecorator:
         return self.with_args(*args, **kwargs)
 
 
-def get_unpacked_marks(obj: object) -> Iterable[Mark]:
-    """Obtain the unpacked marks that are stored on an object."""
-    mark_list = getattr(obj, "pytestmark", [])
-    if not isinstance(mark_list, list):
-        mark_list = [mark_list]
+def get_unpacked_marks(obj: object, *, consider_mro: bool = True) -> Iterable[Mark]:
+    """Obtain the unpacked marks that are stored on an object.
+
+    If obj is a class and consider_mro is true, marks from all classes in the
+    MRO are collected, so that marks applied to base classes are not lost when
+    using multiple inheritance.
+    """
+    if consider_mro and inspect.isclass(obj):
+        mark_list = []
+        for base in obj.__mro__:
+            own = base.__dict__.get("pytestmark", [])
+            if not isinstance(own, list):
+                own = [own]
+            mark_list.extend(own)
+    else:
+        mark_list = getattr(obj, "pytestmark", [])
+        if not isinstance(mark_list, list):
+            mark_list = [mark_list]
     return normalize_mark_list(mark_list)
 
 
