@@ -1,0 +1,1 @@
+Fixed markers being lost when a test class inherits from multiple base classes that each define markers. All markers across the MRO are now collected and merged.

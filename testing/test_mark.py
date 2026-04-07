@@ -561,6 +561,97 @@ class TestFunctional:
         items, rec = pytester.inline_genitems(p)
         self.assert_markers(items, test_foo=("a", "b", "c"), test_bar=("a", "b", "d"))
 
+    def test_mark_mro_multiple_inheritance_distinct_markers(
+        self, pytester: Pytester
+    ) -> None:
+        """A class inheriting from two marked bases should accumulate both markers."""
+        p = pytester.makepyfile(
+            """
+            import pytest
+
+            @pytest.mark.foo
+            class Foo:
+                pass
+
+            @pytest.mark.bar
+            class Bar:
+                pass
+
+            class TestDings(Foo, Bar):
+                def test_dings(self):
+                    pass
+        """
+        )
+        items, rec = pytester.inline_genitems(p)
+        self.assert_markers(items, test_dings=("foo", "bar"))
+
+    def test_mark_mro_multiple_inheritance_overlapping_markers(
+        self, pytester: Pytester
+    ) -> None:
+        """Duplicate markers across base classes should be deduplicated."""
+        p = pytester.makepyfile(
+            """
+            import pytest
+
+            @pytest.mark.foo
+            class Foo:
+                pass
+
+            @pytest.mark.foo
+            class Bar:
+                pass
+
+            class TestDings(Foo, Bar):
+                def test_dings(self):
+                    pass
+        """
+        )
+        items, rec = pytester.inline_genitems(p)
+        markers = [m for m in items[0].iter_markers() if m.name == "foo"]
+        assert len(markers) == 1, f"Expected exactly one 'foo' marker, got {len(markers)}"
+
+    def test_mark_mro_single_inheritance_not_regressed(
+        self, pytester: Pytester
+    ) -> None:
+        """Single-inheritance marker collection must be unchanged."""
+        p = pytester.makepyfile(
+            """
+            import pytest
+
+            @pytest.mark.base
+            class Base:
+                pass
+
+            @pytest.mark.child
+            class TestChild(Base):
+                def test_something(self):
+                    pass
+        """
+        )
+        items, rec = pytester.inline_genitems(p)
+        self.assert_markers(items, test_something=("base", "child"))
+
+    def test_mark_mro_three_level(self, pytester: Pytester) -> None:
+        """Markers on a grandparent should be collected even when parent has none."""
+        p = pytester.makepyfile(
+            """
+            import pytest
+
+            @pytest.mark.grandparent
+            class GrandParent:
+                pass
+
+            class Parent(GrandParent):
+                pass
+
+            class TestChild(Parent):
+                def test_something(self):
+                    pass
+        """
+        )
+        items, rec = pytester.inline_genitems(p)
+        self.assert_markers(items, test_something=("grandparent",))
+
     def test_mark_closest(self, pytester: Pytester) -> None:
         p = pytester.makepyfile(
             """

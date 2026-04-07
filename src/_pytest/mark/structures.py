@@ -356,7 +356,26 @@ class MarkDecorator:
 
 
 def get_unpacked_marks(obj: object) -> Iterable[Mark]:
-    """Obtain the unpacked marks that are stored on an object."""
+    """Obtain the unpacked marks that are stored on an object.
+
+    For classes, walks the full MRO and collects marks from each class's own
+    ``__dict__`` to avoid MRO shadowing causing markers from later base classes
+    to be silently dropped.  Duplicate markers are deduplicated (first
+    occurrence in MRO order wins).
+    """
+    if inspect.isclass(obj):
+        mark_list: List[Any] = []
+        for base in obj.__mro__:
+            marks = base.__dict__.get("pytestmark", [])
+            if not isinstance(marks, list):
+                marks = [marks]
+            mark_list.extend(marks)
+        # Deduplicate while preserving first-seen order.
+        seen: List[Mark] = []
+        for mark in normalize_mark_list(mark_list):
+            if mark not in seen:
+                seen.append(mark)
+        return seen
     mark_list = getattr(obj, "pytestmark", [])
     if not isinstance(mark_list, list):
         mark_list = [mark_list]
@@ -388,7 +407,16 @@ def store_mark(obj, mark: Mark) -> None:
     assert isinstance(mark, Mark), mark
     # Always reassign name to avoid updating pytestmark in a reference that
     # was only borrowed.
-    obj.pytestmark = [*get_unpacked_marks(obj), mark]
+    # For classes, read only the class's own __dict__ so that inherited marks
+    # are not baked into this class's pytestmark (they will be collected at
+    # gather time by walking the MRO in get_unpacked_marks).
+    if inspect.isclass(obj):
+        existing = obj.__dict__.get("pytestmark", [])
+        if not isinstance(existing, list):
+            existing = [existing]
+        obj.pytestmark = [*normalize_mark_list(existing), mark]
+    else:
+        obj.pytestmark = [*get_unpacked_marks(obj), mark]
 
 
 # Typing for builtin pytest marks. This is cheating; it gives builtin marks
