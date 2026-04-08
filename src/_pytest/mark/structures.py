@@ -4,6 +4,7 @@ import warnings
 from typing import Any
 from typing import Callable
 from typing import Collection
+from typing import Dict
 from typing import Iterable
 from typing import Iterator
 from typing import List
@@ -356,10 +357,33 @@ class MarkDecorator:
 
 
 def get_unpacked_marks(obj: object) -> Iterable[Mark]:
-    """Obtain the unpacked marks that are stored on an object."""
+    """Obtain the unpacked marks that are stored on an object.
+
+    For classes, consider marks from all base classes in MRO order,
+    avoiding duplicates by name.
+    """
     mark_list = getattr(obj, "pytestmark", [])
     if not isinstance(mark_list, list):
         mark_list = [mark_list]
+
+    # If this is a class, also collect marks from base classes via MRO
+    if inspect.isclass(obj):
+        # Collect marks from all classes in MRO (skip object)
+        # Use dict to track marks by name, with MRO precedence
+        marks_dict: Dict[str, Mark] = {}
+        # Process in reverse MRO order (most derived first) so that
+        # the first occurrence of a marker name is kept
+        for base in obj.__mro__[:-1]:  # Exclude object
+            base_marks = getattr(base, "pytestmark", [])
+            if base_marks:
+                if not isinstance(base_marks, list):
+                    base_marks = [base_marks]
+                for mark in normalize_mark_list(base_marks):
+                    # Only add if not already seen (MRO precedence)
+                    if mark.name not in marks_dict:
+                        marks_dict[mark.name] = mark
+        return marks_dict.values()
+
     return normalize_mark_list(mark_list)
 
 
