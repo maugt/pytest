@@ -355,12 +355,39 @@ class MarkDecorator:
         return self.with_args(*args, **kwargs)
 
 
-def get_unpacked_marks(obj: object) -> Iterable[Mark]:
-    """Obtain the unpacked marks that are stored on an object."""
+def get_unpacked_marks(obj: object, consider_mro: bool = True) -> Iterable[Mark]:
+    """Obtain the unpacked marks that are stored on an object.
+
+    :param obj: The object to get marks from.
+    :param consider_mro: If True and obj is a class, walk the MRO to collect marks
+                         from all base classes. If False, use only the object's own
+                         __dict__ (used by store_mark to avoid duplicating inherited marks).
+    """
+    # When consider_mro is True and obj is a class, collect marks from the entire MRO.
+    if consider_mro and isinstance(obj, type):
+        seen = set()  # Track seen marks to avoid duplicates in diamond inheritance
+        # Walk MRO in reverse so base classes come first
+        for cls in reversed(obj.__mro__):
+            # Skip object base class
+            if cls is object:
+                continue
+            # Read directly from __dict__ to avoid following MRO ourselves
+            mark_list = cls.__dict__.get("pytestmark", [])
+            if not isinstance(mark_list, list):
+                mark_list = [mark_list]
+            for mark in normalize_mark_list(mark_list):
+                # Track mark identity to avoid duplicates
+                mark_id = id(mark)
+                if mark_id not in seen:
+                    seen.add(mark_id)
+                    yield mark
+        return
+
+    # For non-class objects or when consider_mro=False, use getattr
     mark_list = getattr(obj, "pytestmark", [])
     if not isinstance(mark_list, list):
         mark_list = [mark_list]
-    return normalize_mark_list(mark_list)
+    yield from normalize_mark_list(mark_list)
 
 
 def normalize_mark_list(
@@ -388,7 +415,8 @@ def store_mark(obj, mark: Mark) -> None:
     assert isinstance(mark, Mark), mark
     # Always reassign name to avoid updating pytestmark in a reference that
     # was only borrowed.
-    obj.pytestmark = [*get_unpacked_marks(obj), mark]
+    # Use consider_mro=False to read only the object's own marks, not inherited ones.
+    obj.pytestmark = [*get_unpacked_marks(obj, consider_mro=False), mark]
 
 
 # Typing for builtin pytest marks. This is cheating; it gives builtin marks
