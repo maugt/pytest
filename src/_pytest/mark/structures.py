@@ -356,11 +356,46 @@ class MarkDecorator:
 
 
 def get_unpacked_marks(obj: object) -> Iterable[Mark]:
-    """Obtain the unpacked marks that are stored on an object."""
-    mark_list = getattr(obj, "pytestmark", [])
-    if not isinstance(mark_list, list):
-        mark_list = [mark_list]
-    return normalize_mark_list(mark_list)
+    """Obtain the unpacked marks that are stored on an object.
+
+    For classes, walks the MRO to collect marks from all base classes.
+    For other objects, retrieves marks directly.
+    """
+    # For classes, walk the MRO to collect marks from all base classes
+    if inspect.isclass(obj):
+        mark_list: List[Union[Mark, MarkDecorator]] = []
+        seen_marks: List[Mark] = []
+
+        for base in obj.__mro__:
+            # Read directly from the class's __dict__ to avoid MRO shadowing
+            base_marks = base.__dict__.get("pytestmark", [])
+            if not isinstance(base_marks, list):
+                base_marks = [base_marks]
+
+            # Add marks, deduplicating by comparing Mark objects
+            for mark in base_marks:
+                mark_obj = getattr(mark, "mark", mark)
+                if isinstance(mark_obj, Mark):
+                    # Check if we've already seen this mark
+                    is_duplicate = False
+                    for seen in seen_marks:
+                        if (seen.name == mark_obj.name and
+                            seen.args == mark_obj.args and
+                            seen.kwargs == mark_obj.kwargs):
+                            is_duplicate = True
+                            break
+
+                    if not is_duplicate:
+                        mark_list.append(mark)
+                        seen_marks.append(mark_obj)
+
+        return normalize_mark_list(mark_list)
+    else:
+        # For non-class objects, use the original behavior
+        mark_list = getattr(obj, "pytestmark", [])
+        if not isinstance(mark_list, list):
+            mark_list = [mark_list]
+        return normalize_mark_list(mark_list)
 
 
 def normalize_mark_list(

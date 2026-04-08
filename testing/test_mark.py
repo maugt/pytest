@@ -587,6 +587,101 @@ class TestFunctional:
         assert has_inherited_marker.kwargs == {"location": "class"}
         assert has_own.get_closest_marker("missing") is None
 
+    def test_mark_multiple_inheritance_distinct_markers(self, pytester: Pytester) -> None:
+        """Test that markers from multiple base classes are collected."""
+        p = pytester.makepyfile(
+            """
+            import pytest
+
+            @pytest.mark.foo
+            class Foo:
+                pass
+
+            @pytest.mark.bar
+            class Bar:
+                pass
+
+            class TestDings(Foo, Bar):
+                def test_dings(self):
+                    pass
+        """
+        )
+        items, rec = pytester.inline_genitems(p)
+        self.assert_markers(items, test_dings=("foo", "bar"))
+
+    def test_mark_multiple_inheritance_overlapping_markers(self, pytester: Pytester) -> None:
+        """Test that overlapping markers are deduplicated in multiple inheritance."""
+        p = pytester.makepyfile(
+            """
+            import pytest
+
+            @pytest.mark.shared
+            class Foo:
+                pass
+
+            @pytest.mark.shared
+            class Bar:
+                pass
+
+            class TestDings(Foo, Bar):
+                def test_dings(self):
+                    pass
+        """
+        )
+        items, rec = pytester.inline_genitems(p)
+        # Should have the marker only once
+        items_dict = {x.name: x for x in items}
+        markers = {m.name for m in items_dict["test_dings"].iter_markers()}
+        assert markers == {"shared"}
+        # Verify there's only one instance of the marker
+        shared_markers = [m for m in items_dict["test_dings"].iter_markers() if m.name == "shared"]
+        assert len(shared_markers) == 1
+
+    def test_mark_multiple_inheritance_three_level_mro(self, pytester: Pytester) -> None:
+        """Test that markers are collected from grandparent classes in multiple inheritance."""
+        p = pytester.makepyfile(
+            """
+            import pytest
+
+            @pytest.mark.grandparent
+            class GrandParent:
+                pass
+
+            class Parent(GrandParent):
+                pass
+
+            @pytest.mark.parent_direct
+            class ParentWithMark(GrandParent):
+                pass
+
+            class TestDings(Parent, ParentWithMark):
+                def test_dings(self):
+                    pass
+        """
+        )
+        items, rec = pytester.inline_genitems(p)
+        # Should have both grandparent and parent_direct markers
+        self.assert_markers(items, test_dings=("grandparent", "parent_direct"))
+
+    def test_mark_multiple_inheritance_single_inheritance_not_regressed(self, pytester: Pytester) -> None:
+        """Test that single inheritance behavior is unchanged."""
+        p = pytester.makepyfile(
+            """
+            import pytest
+
+            @pytest.mark.a
+            class Base:
+                pass
+
+            @pytest.mark.b
+            class Child(Base):
+                def test_child(self):
+                    pass
+        """
+        )
+        items, rec = pytester.inline_genitems(p)
+        self.assert_markers(items, test_child=("a", "b"))
+
     def test_mark_with_wrong_marker(self, pytester: Pytester) -> None:
         reprec = pytester.inline_runsource(
             """
